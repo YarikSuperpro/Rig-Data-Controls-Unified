@@ -1,0 +1,352 @@
+RIG DATA CONTROLS UNIFIED — AI SETUP GUIDE
+Public release: 1.0.0
+
+You are assisting with an existing Blender armature using Rig Data Controls
+Unified. Read the actual installed source and inspect the user's rig before
+authoring its controls. This file explains the configuration format; it is not
+evidence that a particular rig already has the example bones or constraints.
+
+The user should provide their goal, relevant rig or a bone/constraint inventory,
+and any conventions such as IK/FK values and left/right axis mirroring. Use
+those facts instead of assuming a naming scheme. Follow the user's instructions
+about which rig changes are wanted. Preserve their current work.
+
+1. PURPOSE AND SOURCE
+
+The runtime source is rigsdata_controls_unified/__init__.py. Its package also
+contains assets/logo.png. There are no companion Python logic modules.
+The runtime exposes schema and snap_core namespaces; their implementations are
+in that same file with schema_ and core_ function prefixes.
+
+The add-on builds UI from definitions on an Empty named exactly RigsData.
+Definitions are saved in the blend file. They do not depend on an AI service.
+The rig's actual bones, constraints, custom properties and drivers still live
+on its armature. Authoring a Snap or Space definition does not build those bones
+or constraints for you.
+
+The public version count starts at 1.0.0 and includes the current feature set.
+Do not treat this as an older, feature-limited development build because its
+version number was reset. Inspect supported fields and capabilities in source.
+
+2. BASIC WORKFLOW
+
+- Install RigDataControlsUnified.zip and enable Rig Data Controls Unified.
+- In Pose Mode, open N > Rig Controls.
+- The Rig Control Building panel is at the bottom, collapsed by default.
+  Expanding/using it creates RigsData if that Empty is missing.
+- Select an armature, create a rig definition, bind its armature, create tabs,
+  then create and configure controls.
+- Validate definitions. Incomplete draft snap mappings can legitimately fail
+  validation until their required fields are filled.
+- Apply controls and drivers explicitly when configured properties/bindings
+  need to be created. Save the blend file to retain the setup.
+
+For scripting, create/link the Empty yourself if necessary, then assign its
+custom properties. Do not overwrite an unrelated existing RigsData or rig ID.
+The optional examples/create_demo_controls.py shows a small working UI setup.
+
+3. DEFINITIONS: DOTS ARE PART OF EACH PROPERTY NAME
+
+Rig.<rig_id> = armature Object pointer
+or
+Rig.<rig_id> = "ArmatureObjectName::DefaultSettingsBone"
+
+An Object pointer is a reference to the armature OBJECT, not armature data and
+not a PoseBone. The string form optionally supplies a default property-owner
+bone. Rig references must resolve to an armature in the current scene.
+
+Rig.<rig_id>.Tab.<tab_id> = "Tab description"
+Rig.<rig_id>.Tab.<tab_id>.Label = "Displayed tab name"
+Rig.<rig_id>.Tab.<tab_id>.Order = 0
+
+Rig.<rig_id>.Tab.<tab_id>.<kind>.<control_id> = control reference or description
+Rig.<rig_id>.Tab.<tab_id>.<kind>.<control_id>.<setting> = typed setting value
+
+Supported kinds: Config, Property, Bone, Snap, Space. Names are case-sensitive.
+Use short IDs made from letters, digits and underscores, without dots. Labels
+and descriptions can contain spaces. Blender limits each complete custom-
+property NAME to 63 characters, including the whole dotted prefix. Keep
+driver IDs particularly short because their settings extend that prefix.
+Values such as bone names and RNA paths are strings and can contain dots.
+
+Common settings for every control:
+  Label        displayed text
+  Description  descriptive text where applicable
+  Group        displayed group within the tab
+  Order        numeric display ordering; ID breaks ties
+  Hidden       boolean; hide this UI entry, while retaining its definition
+
+Hidden does NOT skip validation or driver building. It is useful for a Config
+that owns driver bindings while a separate Space control presents the buttons.
+
+4. CUSTOM-PROPERTY REFERENCES
+
+Use "BoneName::PropertyName" to reference a pose-bone custom property.
+Use "@Object::PropertyName" for an armature-object custom property.
+Without an explicit owner, the configured default settings bone is used,
+or the armature object if no default bone was supplied.
+
+Do not confuse a property's current value with its UI definition. Config
+values belong on the real property owner. A Config entry on RigsData stores
+the REFERENCE, plus metadata such as Default, Min and Max.
+
+5. CONFIG CONTROLS AND DRIVERS
+
+Example (replace names with inspected references):
+
+Rig.Demo.Tab.Arm.Config.IK = "ArmSettings::IK"
+Rig.Demo.Tab.Arm.Config.IK.Label = "IK"
+Rig.Demo.Tab.Arm.Config.IK.Type = "BOOL"
+Rig.Demo.Tab.Arm.Config.IK.Default = False
+Rig.Demo.Tab.Arm.Config.IK.Group = "Arm"
+
+Supported Config settings:
+  Type: BOOL, INT or FLOAT. If omitted, inferred from the default/value.
+  Default: numeric/boolean default used when creating the actual property.
+  Min, Max: numeric range for integer/float controls.
+  Slider: boolean, defaults true.
+  ReadOnly: boolean, defaults false.
+  Plus the common settings listed above.
+
+Existing property values are preserved when applying definitions. Existing
+properties of a different type are rejected rather than silently converted.
+Changing Default is not a command to reset the current animated value.
+
+Each Config can define driver bindings:
+
+<config_prefix>.Driver.<binding_id> = "target RNA path relative to armature"
+<config_prefix>.Driver.<binding_id>.Expression = "v"
+<config_prefix>.Driver.<binding_id>.Index = -1
+
+For example:
+Rig.Demo.Tab.Arm.Config.IK.Driver.I =
+  'pose.bones["IK_Lower"].constraints["IK"].influence'
+Rig.Demo.Tab.Arm.Config.IK.Driver.I.Expression = "v"
+
+Here v is the Config property's value. Expressions support v, numeric
+constants and arithmetic, including "1-v". Function calls, attribute access,
+imports, other variable names and arbitrary Python are not supported.
+Index defaults to -1; supply a nonnegative index for an array component.
+The target property/constraint must already exist when applying the binding.
+
+Apply controls and drivers is conservative: it refuses to overwrite unrelated
+drivers or ones edited outside the add-on's managed signature. Managed-driver
+ownership is tracked on RigsData. Do not delete/rewrite _RigUI_ManagedDrivers
+or _RigUI_Owner.* bookkeeping to bypass that protection.
+Do not change the user's existing FK/IK driver semantics to fit an example.
+
+6. PROPERTY CONTROLS
+
+The value of a Property definition is a real RNA path relative to the armature
+object, for example 'pose.bones["Control"].location' or a complete custom-
+property path. An armature-data path can be accessed through data where valid.
+
+Settings: Index (default -1), ReadOnly, Slider, and common settings.
+Put an array component in Index, not a trailing [0] in the path.
+Property entries expose existing data; they do not create a property or driver.
+
+7. BONE SELECTORS AND NO-SNAP MODE CHANGES
+
+A Bone definition's value is the bone name. Selecting it activates that bone
+and makes its collections visible. Optional fields:
+
+  Transform    show native transform widgets
+  Switch       comma-separated custom-property references to change
+  ModeValue    value assigned to each Switch property; default 1
+  SetProperty  optional comma-separated additional property references
+  SetValue     value assigned to each SetProperty; default true
+
+Example FK selector:
+Rig.Demo.Tab.Arm.Bone.Upper = "FK_Upper"
+Rig.Demo.Tab.Arm.Bone.Upper.Switch = "ArmSettings::IK"
+Rig.Demo.Tab.Arm.Bone.Upper.ModeValue = 0
+
+This changes mode and selects the bone WITHOUT snapping transforms. With
+keying enabled, changed mode properties are keyed.
+
+When no explicit Switch is supplied, the add-on can infer a mode from the
+rig's Snap mappings. Prefer explicit metadata for shared controls and curl
+controls so the intended mode is unambiguous. For individual FK finger
+selection, a curl override may need to be disabled. A curl selector may instead
+set IK false and Curl true using Switch/SetProperty.
+
+8. SNAP CONTROLS
+
+A Snap entry's value is its description. Common optional settings:
+  Type          LIMB (default), FINGER, LOOK_AT
+  Switch        custom-property reference for the IK/FK mode; optional
+  IKValue       defaults 0
+  FKValue       defaults 1
+  Keyframes     boolean, default false
+  Preserve      comma-separated extra controls whose visual pose is retained
+  DisableOnFK   e.g. "HandSettings::Curl_Index"; set false on matching to FK
+  BaseControl   optional IK base/grab control for a LIMB
+  PoleDistance  defaults 1; pole-distance multiplier
+
+IMPORTANT: inspect the rig's mode convention. A common rig uses TRUE/1 for IK
+and FALSE/0 for FK, so explicitly set IKValue=1 and FKValue=0 for that rig.
+Do not assume the historical defaults match every armature.
+
+LIMB requires:
+  FKUpper, FKLower, FKEnd
+  IKUpper, IKLower, IKEnd
+  Control, Pole
+
+This maps a two-segment limb plus hand/foot end. FK fields are the control
+bones to position. IK fields are the corresponding evaluated solver results,
+not an arbitrary exporter proxy with different axes or pivots. Control is the
+end-control/master that moves the IK target; Pole determines the bend plane.
+BaseControl, when supplied, lets matching translate the IK base to the source
+upper-joint position. Parent transforms and full-transform Child Of offsets
+are accounted for, but incompatible constraints can require approximation.
+
+FINGER requires:
+  FKUpper, FKLower, FKEnd  (start, middle, end joints)
+  IKUpper, IKLower, IKEnd (their three IK counterparts)
+  Control                (fingertip target)
+
+Fingers do NOT require poles. The existing solver must target the end-bone tail,
+and the control orientation must correspond to the end bone's world rotation.
+The algorithm seeds the three-joint solver from the FK pose, retaining joint
+configuration where the limits permit it. It may key solver-bone transforms
+as well as the visible target. Do not zero these seeded transforms afterward
+and assume the exact match will remain. DisableOnFK can disconnect an existing
+curl override so the individual FK joints can retain the matched pose.
+
+LOOK_AT requires:
+  FKEnd    FK head control/result
+  IKEnd    IK head result with the active tracking constraint
+  Control  head grab/position/roll parent control
+  LookAt   tracking target bone
+
+There must be one active Damped Track or Track To on IKEnd targeting LookAt.
+The constraint's tracking axis determines the head's aim direction. The head
+grab is positioned from the FK head and the look-at is placed in front of it.
+The target widget's own tracking rotation is retained: moving it only needs
+to change its position.
+
+With Damped Track, matching attempts the full orientation including roll.
+With Track To, it matches position/aim and lets the fixed up axis determine
+roll. Unsupported FK roll is intentionally dropped, and a warning is shown.
+Never require the user to enable roll merely to complete that approximate snap.
+
+The add-on does not invent a HeadConfig/Roll property for arbitrary rigs. If
+the user wants one, author the actual Damped Track/Track To constraints and a
+boolean Config whose driver bindings enable them with v and 1-v. Keep the
+head and look-at widget's tracking method consistent if that is the user's goal.
+
+To IK/To FK buttons match destination controls and change mode. Ordinary mode
+checkboxes and Bone selectors change mode without snapping. Their different
+purposes must remain clear to the user.
+
+9. SPACE CONTROLS
+
+A Space definition changes an existing property and compensates control
+transforms to keep them visually in place. It does not create parent constraints.
+
+Required settings:
+  Control   main control bone whose visual transform is preserved
+  Switch    boolean/numeric custom-property reference
+
+Optional settings:
+  ValueA, ValueB  defaults 0 and 1
+  LabelA, LabelB  defaults Root and Chest; other labels are allowed
+  Preserve        comma-separated additional control bones
+  Keyframes       boolean, default false
+  Plus common settings.
+
+Example:
+Rig.Demo.Tab.Arm.Space.Hand = "Hand IK space"
+Rig.Demo.Tab.Arm.Space.Hand.Control = "IK_Hand"
+Rig.Demo.Tab.Arm.Space.Hand.Switch = "ArmSettings::HandChest"
+Rig.Demo.Tab.Arm.Space.Hand.ValueA = 0
+Rig.Demo.Tab.Arm.Space.Hand.ValueB = 1
+Rig.Demo.Tab.Arm.Space.Hand.LabelA = "Root"
+Rig.Demo.Tab.Arm.Space.Hand.LabelB = "Chest"
+
+The property must already exist and must not itself be driven. It can be
+created by applying a Config with Hidden=true and associated driver bindings.
+The rig author supplies constraints selecting the two spaces. Do not add a
+Root Child Of on top of existing Root parenting without checking for double
+Root motion. If reparenting controls is necessary, state that change clearly.
+Preserve existing animation channels and test original/default-space behaviour.
+
+Space buttons do not change IK/FK mode and do not select another bone. With
+Key snaps, Auto Key or the entry's Keyframes setting enabled, they key the
+space property and compensated control transforms at the switch frame.
+Interpolation between keys is still determined by the animation curves.
+
+10. WARNINGS, KEYING AND HISTORY
+
+Valid but imperfect matches should keep the best result found, complete the
+mode switch, and show a warning. Keep constraints and IK limits enabled.
+Do not turn an expected loss of roll into a blocking error.
+Missing mappings and non-finite transforms cannot be safely guessed; cancel
+with an explanatory warning and restore affected destination state.
+
+Key snaps, Blender Auto Key, or a Snap/Space entry's Keyframes option can enable keying.
+Snap keys include changed controls, mode switches, curl overrides and any
+required solver starting pose. Space keys include the switch and matched
+controls. Bone selectors key their configured mode-property changes when enabled.
+
+The primary mutation operators use Blender's native UNDO support. Undo/Redo
+has been tested for approximate snaps, keyframed snaps, mode selectors, builder
+edits, and keyed/unkeyed space switching. A standalone script that you write
+is a separate operation: do not assume it has the same undo grouping as these
+registered operators.
+
+11. VALIDATION AND RIG CHANGES
+
+Before configuring:
+- Inventory the real bones, hierarchy, constraints, IK chain lengths, poles,
+  mode/curl properties, driver paths, collections and current animation.
+- Identify actual control versus solver-result versus deform/export bones.
+- Respect mirrored axis conventions. For example, one side may intentionally
+  use Z limits [-20,65] while the other uses [-65,20]. Never copy identical
+  limits to both sides unless that matches the rig's local axes.
+- Preserve meshes, topology, UVs, weights, rest transforms and export metadata
+  unless the user explicitly requested changes to them.
+- Do not remove visual pole/head tracking constraints just because they affect
+  a widget's orientation. Position matching should not overwrite that rotation.
+
+After configuring:
+- Parse/validate RigsData and apply only the intended controls/driver bindings.
+- Test actual evaluated poses before and after IK/FK switches.
+- Test fingers with their real limits and without assuming poles exist.
+- Test look-at matching with roll enabled/disabled and a rotated root.
+- Test space switches after torso/root motion, not only in the rest pose.
+- Check hidden/inactive bone selections are cleared after mode changes.
+- Test keyframes, native Undo/Redo and save/reload where the change warrants it.
+- Record exactly which bones, properties, constraints and drivers changed.
+
+Do not claim perfect matching on every rig or claim a test was run if it was
+not. Do not add demonstration/stress-test actions to a user's deliverable
+unless requested; temporary testing can be done without saving those actions.
+
+12. UI AND IMPLEMENTATION NOTES
+
+The sidebar should remain one Rig Controls tab. Rig Control Building belongs
+at the bottom and is collapsed by default. Labels and operator tooltips should
+explain the action, including snapping versus no-snap mode switching.
+
+Keep runtime logic generic. Store rig-specific names and property mappings
+on RigsData, not as new hardcoded Human/R15 name checks in the solver.
+Never execute arbitrary code from RigsData strings. Driver expressions use
+the restricted arithmetic parser; other strings are references or UI text.
+
+Blender restricts bpy.data/context during add-on registration. Do not access
+bpy.data.scenes there. Scene refresh and preview-logo allocation are deferred
+until the restriction ends. Release preview resources on unregister.
+Retain the module name rigsdata_controls_unified to preserve installation
+identity. The installable ZIP must contain that package folder, its __init__.py
+and assets/logo.png. Keep the download filename RigDataControlsUnified.zip.
+
+13. YOUR RESPONSE TO THE USER
+
+Explain the concrete configuration you created, where its controls appear,
+and any actual rig edits. Distinguish verified results from assumptions.
+For an existing file, preserve the user's recent changes and use a clearly
+named edited copy unless they explicitly want the original overwritten.
+Provide exact files/scripts or completed configuration, not just suggestions.
+Keep the chat explanation concise; put detailed setup/reference information
+in accompanying documentation when useful.
