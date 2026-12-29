@@ -62,7 +62,7 @@ Rig.<rig_id>.Tab.<tab_id>.Order = 0
 Rig.<rig_id>.Tab.<tab_id>.<kind>.<control_id> = control reference or description
 Rig.<rig_id>.Tab.<tab_id>.<kind>.<control_id>.<setting> = typed setting value
 
-Supported kinds: Config, Property, Bone, Snap, Space. Names are case-sensitive.
+Supported kinds: Config, Property, Bone, Snap, Space, Attachment. Names are case-sensitive.
 Use short IDs made from letters, digits and underscores, without dots. Labels
 and descriptions can contain spaces. Blender limits each complete custom-
 property NAME to 63 characters, including the whole dotted prefix. Keep
@@ -253,6 +253,9 @@ Optional settings:
   LabelA, LabelB  defaults Root and Chest; other labels are allowed
   Preserve        comma-separated additional control bones
   Keyframes       boolean, default false
+  Toggle          boolean, show a direct 0/1 follow toggle plus Snap off/on buttons
+  PositionOnly    boolean, preserve position only for tracking pole controls
+  Strict          boolean, cancel and restore if the visual matrix cannot be preserved
   Plus common settings.
 
 Example:
@@ -275,6 +278,41 @@ Space buttons do not change IK/FK mode and do not select another bone. With
 Key snaps, Auto Key or the entry's Keyframes setting enabled, they key the
 space property and compensated control transforms at the switch frame.
 Interpolation between keys is still determined by the animation curves.
+
+For Toggle=true, the checkbox changes the follow property without changing any
+control transform channels. Snap off and Snap on are separate actions that match
+the current pose and change the property to 0 or 1. The direct checkbox keys only
+the follow property when keying is enabled. Snap buttons also key compensated
+transforms. The operator's preserve_pose argument defaults to true; direct
+checkbox actions explicitly pass preserve_pose=false.
+
+9A. TARGET ATTACHMENTS
+
+Attachment entries create a full-transform Child Of constraint when attached
+and restore the listed existing constraints' mute states when detached.
+Required metadata:
+  Control          control bone
+  Owner            config bone holding the target and backup properties
+  ObjectProp       existing string custom property naming the target object
+  BoneProp         existing string custom property naming the optional bone
+  Constraint       unique name for the temporary Child Of constraint
+  StateProp        string custom property holding the persistent JSON backup
+Optional metadata:
+  SpaceConstraints comma-separated names of existing constraints to mute
+  Keyframes        key compensated transforms; default false
+  Plus common settings.
+
+An empty target object uses the rig itself. An empty target bone attaches to
+the target object's transform. A non-armature target ignores BoneProp.
+Initialize StateProp to an empty string. The UI provides searchable target
+fields and Attach/Detach buttons. Pose Mode is required. Attachment preserves
+the visual pose and rejects dependency cycles found through parenting and
+active constraints. Normal Space controls for this Control are blocked while
+attached. The backup is saved as part of the rig's config custom properties.
+
+Attach/Detach is a setup operation, not an animated constraint switch. Auto Key
+and Keyframes key transforms only; target and constraint-mute changes are not
+animated. Do not claim they create a timeline-based grab/release animation.
 
 10. WARNINGS, KEYING AND HISTORY
 
