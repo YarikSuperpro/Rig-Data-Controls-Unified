@@ -1,5 +1,5 @@
 RIG DATA CONTROLS UNIFIED — AI SETUP GUIDE
-Public release: 1.0.0
+Current version: 1.1.0
 
 You are assisting with an existing Blender armature using Rig Data Controls
 Unified. Read the actual installed source and inspect the user's rig before
@@ -24,9 +24,8 @@ The rig's actual bones, constraints, custom properties and drivers still live
 on its armature. Authoring a Snap or Space definition does not build those bones
 or constraints for you.
 
-The public version count starts at 1.0.0 and includes the current feature set.
-Do not treat this as an older, feature-limited development build because its
-version number was reset. Inspect supported fields and capabilities in source.
+Inspect supported fields and capabilities in the current source. Version 1.1.0
+adds Action-owned attachment animation and reuses one constraint per control.
 
 2. BASIC WORKFLOW
 
@@ -286,33 +285,89 @@ the follow property when keying is enabled. Snap buttons also key compensated
 transforms. The operator's preserve_pose argument defaults to true; direct
 checkbox actions explicitly pass preserve_pose=false.
 
-9A. TARGET ATTACHMENTS
+9A. ACTION-BACKED TARGET ATTACHMENTS
 
-Attachment entries create a full-transform Child Of constraint when attached
-and restore the listed existing constraints' mute states when detached.
+The panel contains Target/Bone fields with viewport eyedroppers and Attach /
+Detach. Hover highlights the bone/object and draws its name. Bone picking sets
+both the armature and bone, supports other armatures/custom shapes, and restores
+the original mode and selection. Picking itself creates no animation or constraint.
+Attach is disabled while attached and the operator rejects reattaching without
+detaching first. Detach is disabled with no valid current attachment.
+
+Buttons always record real keys at the chosen frame, regardless of Auto Key or
+Key snaps. No previous-frame or scene-start keys are automatically inserted.
+The hand control's normal transform curves are never modified by new events.
+Use the appropriate IK mode for the limb to follow the mapped control.
+
 Required metadata:
   Control          control bone
-  Owner            config bone holding the target and backup properties
-  ObjectProp       existing string custom property naming the target object
-  BoneProp         existing string custom property naming the optional bone
-  Constraint       unique name for the temporary Child Of constraint
-  StateProp        string custom property holding the persistent JSON backup
+  Owner            config bone holding the selector, offset and input fields
+  ObjectProp       existing string property for the target object input
+  BoneProp         existing string property for the optional target bone input
+  Constraint       name of the one permanent Child Of attachment constraint
+  StateProp        fixed rig-setup backup string; initialize to empty
+  SpaceConstraints existing full-transform Child Of parent-space constraints
 Optional metadata:
-  SpaceConstraints comma-separated names of existing constraints to mute
-  Keyframes        key compensated transforms; default false
+  SelectorProp     integer property on Owner; default AttachTarget
+  OffsetProp       16-number matrix property on Owner; default AttachOffset
+  Keyframes        compatibility field; attachment buttons always key
   Plus common settings.
 
-An empty target object uses the rig itself. An empty target bone attaches to
-the target object's transform. A non-armature target ignores BoneProp.
-Initialize StateProp to an empty string. The UI provides searchable target
-fields and Attach/Detach buttons. Pose Mode is required. Attachment preserves
-the visual pose and rejects dependency cycles found through parenting and
-active constraints. Normal Space controls for this Control are blocked while
-attached. The backup is saved as part of the rig's config custom properties.
+Owner/SelectorProp and Owner/OffsetProp pairs must be unique. Properties are
+created on first use. 0 is detached. Positive IDs select mappings saved inside
+the Action. Evaluation uses the latest authored switch at/before the requested
+frame, regardless of Bezier/Linear/Constant interpolation. Before the first
+switch or with no Action, it uses the normal detached rig state.
 
-Attach/Detach is a setup operation, not an animated constraint switch. Auto Key
-and Keyframes key transforms only; target and constraint-mute changes are not
-animated. Do not claim they create a timeline-based grab/release animation.
+Both switch and snap compensation are keyed on the config bone. A complete
+new event has the selector plus 16 offset-matrix channels at the SAME frame.
+The offset is sampled at that switch key's time, not the current raw property
+value. Moving/copying a config-bone event should include all of its keys.
+Partial matrix keys produce a diagnostic; an old switch with no matrix keys
+uses the legacy identity-offset interpretation. Deleting a switch key does not
+activate orphan offsets belonging to later/deleted events.
+
+Authoring an event does not remove or recalculate later events. Later events
+retain their saved offsets even after earlier timing changes. Delete obsolete
+events or re-author subsequent transitions as needed. Move/copy the selector
+and all 16 offset keys together; moving keys does not recalculate a snap.
+
+The Action's _RDCU_Attachments_v1 dictionary contains per-control selector paths,
+target-ID mappings, monotonic ID counters and format flags. External targets
+are real Object ID references. Same-rig targets are relative references; target
+bone names are strings. New compensation lives in normal Action F-curves, not
+in a global timeline, a World property or an external JSON file.
+
+The frame_change_pre callback sets target/bone/inverse on the existing constraint
+before native rig evaluation. Attached states mute the configured parent spaces
+and use the saved matrix in the attachment constraint. Detached states disable
+the attachment constraint and apply the matrix through the existing parent-space
+Child Of inverses. Their original matrices and mute flags are part of the fixed
+rig setup in StateProp, not animation events. No helper object/bone or additional
+constraint is created. The configured parent spaces should be mutually exclusive.
+Singular or incompatible stacks cancel without committing keys.
+
+Native Action.copy() copies the keys and mappings. Action data is independent;
+existing target Object references are shared as expected and survive renaming.
+Mapped bone names must remain valid. Written Actions have Fake User enabled so
+switching away does not orphan the animation on save. Keep the plugin enabled
+for playback and export. Handlers register once and unregister cleanly.
+
+Optional F3 commands, with the config bone or IK controller selected:
+- Copy attachment keys to Action: transfer selector/offset channels and mappings,
+  remapping target IDs.
+  Matching destination keys are overwritten. Plain numeric-key pasting across
+  Actions does not transfer mappings; native full Action duplication does.
+- Delete attachment event here: remove current config switch/offset keys.
+  Normal control transform curves remain separate from attachment offset keys.
+- Clean unused Action targets: remove unused target references.
+  Retain the small ID counter to avoid silently reusing deleted IDs.
+Do not add these maintenance buttons or raw numeric IDs to the main panel.
+
+Use an active Action with NLA tracks muted. Attachment switching in NLA strips
+and NLA Tweak Mode remains unsupported and fails detached with a warning. Invalid
+references/cycles also fail detached. Keep the plugin enabled during baking/export so evaluated pose sampling includes
+attachments. Preserve the rig's deformation bones and exporter metadata.
 
 10. WARNINGS, KEYING AND HISTORY
 
@@ -388,3 +443,10 @@ named edited copy unless they explicitly want the original overwritten.
 Provide exact files/scripts or completed configuration, not just suggestions.
 Keep the chat explanation concise; put detailed setup/reference information
 in accompanying documentation when useful.
+
+UI GROUP ORDER
+Within each displayed group, Config/Property entries precede Space entries,
+then Attachment entries, then Snap buttons. Bone selectors remain in their
+optional grid. Order values apply within these sections; do not rely on a small
+Attachment.Order moving an attachment above a config toggle. This rule is
+generic and contains no hardcoded left/right bone names.
